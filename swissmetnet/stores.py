@@ -71,6 +71,9 @@ class S3:
             aws_session_token=environ.get("S3_SESSION_TOKEN") or None,
             config=Config(
                 signature_version=environ.get("S3_ENDPOINT_SIGNATURE", "s3v4"),
+                # Swift's S3 API (Infomaniak) refuses the aws-chunked bodies a default checksum sends.
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
                 s3={"addressing_style": "path"} if self.endpoint else {},
             ),
             **({"endpoint_url": self.endpoint} if self.endpoint else {}),
