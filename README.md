@@ -48,7 +48,7 @@ spec:
             imagePullPolicy: IfNotPresent
             args:
             - --data
-            - icon_ch2e
+            - local_forecast
             - --storage
             - s3
             env:
@@ -186,7 +186,7 @@ https://data.geo.admin.ch/ch.meteoschweiz.prognosen/punktprognosen/COSMO-E-all-s
 
 ### Local point forecasts - local_forecast
 
-Live 9-day point forecasts used by the MeteoSwiss app (stations, postal codes, mountain POIs). Updated hourly. Ingests all parameter files of the latest complete STAC issue.
+Live 9-day point forecasts used by the MeteoSwiss app, kept at the stations vqha80 and vqha98 measure, so every forecast can be checked against a measurement. The parameters share the measurements' codes (`tre200h0` forecast, `tre200s0` measured), with 10% and 90% quantiles for temperature, wind and precipitation. Updated hourly. Ingests all parameter files of the latest complete STAC issue, about 1 MB of Parquet per issue.
 
 Doc: https://opendatadocs.meteoswiss.ch/e-forecast-data/e4-local-forecast-data
 
@@ -213,7 +213,7 @@ STAC: https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-loca
 
 ### ICON-CH2-EPS - icon_ch2e
 
-Native GRIB files copied to S3. No station extraction, no derived fields. Lists `icon_ch2e/{ref}/` once on S3 and only fetches missing GRIBs, so an interrupted CronJob resumes without re-downloading.
+Native GRIB files copied to S3. No station extraction, no derived fields. Each GRIB holds the whole grid (283,876 cells, 16-bit simple packing, no compression), about 1.5 GB per run, so it is an option to run on demand rather than a series to keep. Lists `icon_ch2e/{ref}/` once on S3 and only fetches missing GRIBs, so an interrupted CronJob resumes without re-downloading.
 
 Needs `--storage s3` and the `S3_*` env.
 

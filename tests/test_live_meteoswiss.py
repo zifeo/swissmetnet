@@ -83,8 +83,9 @@ def test_local_forecast_live():
     } <= set(df.columns)
     assert pd.api.types.is_datetime64_any_dtype(df["Date"])
     assert (df["issueAt"] == issue_at).all()
-    assert df["point_name"].notna().any()
-    assert df["station_abbr"].notna().any()
+    assert df["point_name"].notna().all()
+    assert (df["point_type_id"] == 1).all()
+    assert set(df["station_abbr"]) <= data._measured_stations()
 
 
 def test_icon_ch2e_discovery_and_grib_live():
