@@ -160,20 +160,32 @@ def read_cosmo2e():
     ).drop(columns=["schedule"])
 
 
-def read_local_forecast():
+def read_local_forecast(params=None):
     """
     Live MeteoSwiss local point forecasts (stations, postal codes, mountain POIs).
     Doc: https://opendatadocs.meteoswiss.ch/e-forecast-data/e4-local-forecast-data
     """
     issue_at, assets = _latest_local_issue()
-    keys = ["point_id", "point_type_id", "Date"]
-    parts = []
-    for href in assets.values():
-        part = _csv(href, sep=";", encoding="ISO-8859-1")
-        part["Date"] = pd.to_datetime(part["Date"], format="%Y%m%d%H%M")
-        parts.append(part.set_index(keys))
-    if not parts:
+    if params is not None:
+        missing = [p for p in params if p not in assets]
+        if missing:
+            raise RuntimeError(
+                f"missing local forecast params for {issue_at}: {missing}"
+            )
+        hrefs = [assets[p] for p in params]
+    else:
+        hrefs = list(assets.values())
+    if not hrefs:
         raise RuntimeError(f"no local forecast parameter files for {issue_at}")
+    keys = ["point_id", "point_type_id", "Date"]
+
+    def _load(href):
+        part = _csv(href, sep=";", encoding="ISO-8859-1", dtype={"Date": str})
+        part["Date"] = pd.to_datetime(part["Date"], format="%Y%m%d%H%M")
+        return part.set_index(keys)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        parts = list(pool.map(_load, hrefs))
     df = pd.concat(parts, axis=1, join="outer").reset_index()
     meta = _csv(_META_POINT, sep=";", encoding="ISO-8859-1")[
         ["point_id", "point_type_id", "station_abbr", "point_name"]

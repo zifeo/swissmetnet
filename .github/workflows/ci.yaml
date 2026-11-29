@@ -2,6 +2,7 @@ name: CI
 
 on:
   - push
+  - pull_request
 
 permissions:
   contents: read
@@ -9,8 +10,79 @@ permissions:
 
 jobs:
 
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        env:
+          MONGO_INITDB_ROOT_USERNAME: user
+          MONGO_INITDB_ROOT_PASSWORD: password
+      rustfs:
+        image: rustfs/rustfs:1.0.5
+        ports:
+          - 9000:9000
+        env:
+          RUSTFS_ACCESS_KEY: testaccess
+          RUSTFS_SECRET_KEY: testsecret
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_OBS_LOGGER_LEVEL: error
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+    - name: Sync dependencies
+      run: uv sync --frozen
+    - name: Run pre-commit checks
+      run: uv run pre-commit run --all-files
+    - name: Wait for services
+      run: |
+        for i in $(seq 1 30); do
+          curl -fsS http://127.0.0.1:9000/health >/dev/null && break
+          sleep 1
+        done
+        curl -fsS http://127.0.0.1:9000/health >/dev/null
+        uv run python -c '
+        import time, pymongo
+        client = pymongo.MongoClient("mongodb://user:password@127.0.0.1:27017/?authSource=admin", serverSelectionTimeoutMS=2000)
+        for _ in range(30):
+            try:
+                client.admin.command("ping")
+                break
+            except Exception:
+                time.sleep(1)
+        else:
+            raise SystemExit("mongo not ready")
+        '
+    - name: Run tests
+      env:
+        CI: "true"
+        MONGO_URI: mongodb://user:password@127.0.0.1:27017/?authSource=admin
+        S3_ENDPOINT: http://127.0.0.1:9000
+        S3_REGION: us-east-1
+        S3_ACCESS_KEY: testaccess
+        S3_SECRET_KEY: testsecret
+      run: uv run pytest -v
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: Build Docker image
+      uses: docker/build-push-action@v7
+      with:
+        push: false
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, docker]
     runs-on: ubuntu-latest
 
     steps:
