@@ -160,9 +160,16 @@ def read_cosmo2e():
     ).drop(columns=["schedule"])
 
 
+def _measured_stations():
+    return set(read_vqha80()["Station/Location"]) | set(
+        read_vqha98()["Station/Location"]
+    )
+
+
 def read_local_forecast(params=None):
     """
-    Live MeteoSwiss local point forecasts (stations, postal codes, mountain POIs).
+    Live MeteoSwiss local point forecasts, kept at the stations vqha80 and vqha98 measure.
+    Postal codes and mountain POIs are dropped: nothing measures there to check them against.
     Doc: https://opendatadocs.meteoswiss.ch/e-forecast-data/e4-local-forecast-data
     """
     issue_at, assets = _latest_local_issue()
@@ -178,19 +185,25 @@ def read_local_forecast(params=None):
     if not hrefs:
         raise RuntimeError(f"no local forecast parameter files for {issue_at}")
     keys = ["point_id", "point_type_id", "Date"]
+    meta = _csv(_META_POINT, sep=";", encoding="ISO-8859-1")[
+        ["point_id", "point_type_id", "station_abbr", "point_name"]
+    ]
+    meta = meta[
+        (meta.point_type_id == 1) & meta.station_abbr.isin(_measured_stations())
+    ]
+    stations = set(meta.point_id)
 
+    # Filtered on read: merging every point of every parameter file first peaks at 2.5 GB.
     def _load(href):
         part = _csv(href, sep=";", encoding="ISO-8859-1", dtype={"Date": str})
+        part = part[(part.point_type_id == 1) & part.point_id.isin(stations)].copy()
         part["Date"] = pd.to_datetime(part["Date"], format="%Y%m%d%H%M")
         return part.set_index(keys)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         parts = list(pool.map(_load, hrefs))
     df = pd.concat(parts, axis=1, join="outer").reset_index()
-    meta = _csv(_META_POINT, sep=";", encoding="ISO-8859-1")[
-        ["point_id", "point_type_id", "station_abbr", "point_name"]
-    ]
-    df = df.merge(meta, on=["point_id", "point_type_id"], how="left")
+    df = df.merge(meta, on=["point_id", "point_type_id"], how="inner")
     return df.assign(issueAt=issue_at, readAt=_utcnow())
 
 
