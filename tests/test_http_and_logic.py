@@ -271,3 +271,38 @@ def test_mongo_insert_once_reraises_write_concern_error():
     df = pd.DataFrame({"Date": pd.to_datetime(["2026-11-29 12:00:00"])})
     with pytest.raises(pymongo.errors.BulkWriteError):
         mongo.insert_once("vqha98", df)
+
+
+def test_s3_put_sends_a_plain_body(monkeypatch):
+    # Swift's S3 API (Infomaniak) refuses aws-chunked bodies, which boto3 sends over https by default since 1.36.
+    from botocore.awsrequest import AWSResponse
+
+    class Raw:
+        def stream(self, **_):
+            yield b""
+
+    sent = []
+
+    def capture(request, **_):
+        sent.append(request)
+        return AWSResponse(request.url, 200, {}, Raw())
+
+    for name, value in {
+        "S3_ENDPOINT": "https://s3.example.invalid",
+        "S3_BUCKET": "bucket",
+        "S3_REGION": "us-east-1",
+        "S3_ACCESS_KEY": "access",
+        "S3_SECRET_KEY": "secret",
+    }.items():
+        monkeypatch.setenv(name, value)
+    store = stores.S3()
+    store.client.meta.events.register("before-send.s3", capture)
+    store.put_bytes("vqha80/x.parquet", b"payload")
+
+    put = next(r for r in sent if r.method == "PUT")
+    headers = {
+        k.lower(): v.decode() if isinstance(v, bytes) else v
+        for k, v in put.headers.items()
+    }
+    assert "aws-chunked" not in headers.get("content-encoding", "")
+    assert "x-amz-trailer" not in headers
